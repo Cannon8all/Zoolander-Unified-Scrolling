@@ -47,15 +47,26 @@ local function map_monitor(monitor)
     last_active[monitor.name] = nil
     for i = first, first + config.workspace_count - 1 do
         local name = tostring(i)
-        assert(zl.workspace_on_monitor(monitor.name, name))
-        assert(zl.set_workspace_persistent(name, config.enable_persistent_workspaces, monitor.name))
-        assert(zl.set_workspace_layout(name, "scrolling", 0.5, 1))
+        -- NOTE: these APIs raise a Lua error on bad arguments; their return
+        -- values are not guaranteed to be truthy on success (0.1.54+ returns
+        -- nil from set_workspace_layout), so do not assert on them.
+        zl.workspace_on_monitor(monitor.name, name)
+        zl.set_workspace_persistent(name, config.enable_persistent_workspaces, monitor.name)
+        zl.set_workspace_layout(name, "scrolling", 0.5, 1)
     end
     local last = first + config.workspace_count - 1
     if config.keep_focused and previous and previous >= first and previous <= last then
-        assert(zl.workspace_on_monitor(monitor.name, tostring(previous)))
+        zl.workspace_on_monitor(monitor.name, tostring(previous))
     else
-        assert(zl.workspace_on_monitor(monitor.name, tostring(first)))
+        zl.workspace_on_monitor(monitor.name, tostring(first))
+    end
+end
+
+-- layout_info() returns a JSON string, not a table — check it as a string.
+local function ensure_scrolling()
+    local info = zl.layout_info()
+    if type(info) ~= "string" or not info:find('"layout":"scrolling"', 1, true) then
+        zl.set_layout("scrolling", 0.5)
     end
 end
 
@@ -151,11 +162,7 @@ end
 -- --------------------------------------------------------------------------
 function module.move_column(direction)
     return function()
-        -- Ensure scrolling layout is active
-        local info = zl.layout_info()
-        if not info or info.layout ~= "scrolling" then
-            zl.set_layout("scrolling", 0.5)
-        end
+        ensure_scrolling()
         return zl.move_column(direction)
     end
 end
@@ -168,11 +175,7 @@ end
 -- --------------------------------------------------------------------------
 function module.move_column_to_workspace(value)
     return function()
-        -- Ensure scrolling layout is active
-        local info = zl.layout_info()
-        if not info or info.layout ~= "scrolling" then
-            zl.set_layout("scrolling", 0.5)
-        end
+        ensure_scrolling()
         local target = resolve(value)
         local monitor = assert(zl.monitor_info(zl.active_monitor_index()))
         local cur_ws = monitor.active_workspace.name
@@ -248,15 +251,6 @@ function module.move_to_workspace(value)
 end
 
 -- --------------------------------------------------------------------------
--- Move column to monitor (alias for compatibility)
--- --------------------------------------------------------------------------
-function module.move_column_to_monitor_dir(direction)
-    return function()
-        return zl.move_column_to_monitor(direction)
-    end
-end
-
--- --------------------------------------------------------------------------
 -- Grab rogue windows (outside mapped range)
 -- --------------------------------------------------------------------------
 function module.grab_rogue_windows()
@@ -271,8 +265,8 @@ function module.grab_rogue_windows()
         for _, win in ipairs(zl.get_windows()) do
             if win.mapped and not win.workspace.special
                 and not mapped[win.workspace.name] then
-                assert(zl.move_window_workspace(
-                    active.active_workspace.name, false, win.address))
+                zl.move_window_workspace(
+                    active.active_workspace.name, false, win.address)
             end
         end
     end

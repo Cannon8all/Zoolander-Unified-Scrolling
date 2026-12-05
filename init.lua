@@ -109,8 +109,8 @@ zl.add_layer_animation_rule("^(otter-osd)$", "slide bottom")
 local split = require("split_workspaces")
 split.setup({ workspace_count = 5, monitor_priority = { "DP-1", "DP-3" }, enable_wrapping = false })
 
--- Set scrolling layout once at startup (after shell is fully ready)
--- Also map workspaces to monitors at startup (not on reload to avoid layout reset)
+-- Map workspaces to monitors at startup; the module also re-maps on
+-- output_added/output_removed/config_reloaded.
 zl.on("startup", function()
     split.map_all()
     zl.set_layout("scrolling", 0.5)
@@ -193,6 +193,8 @@ local named_keys = {
     tab = zl.KEY_TAB,
     ["return"] = zl.KEY_RETURN,
     escape = zl.KEY_ESCAPE,
+    backspace = 0xff08,
+    grave = 0x60,
     left = zl.KEY_LEFT,
     right = zl.KEY_RIGHT,
     up = zl.KEY_UP,
@@ -233,19 +235,16 @@ bind("SUPER + Return", "Terminal", function() return zl.exec_command("otter-term
 bind("SUPER + Space", "Launcher", function() return zl.exec_command("otter-launcher") end)
 bind("SUPER + Q", "Close Window", function() return zl.close_window() end)
 bind("SUPER + B", "Firefox", function() return zl.exec_command("firefox") end)
-local col_width_state = 1
+-- Toggle the FOCUSED column between 50% and 100% width, per workspace.
+-- cycle_column_width targets the focused column; temporarily narrowing
+-- width_presets to a single entry forces it to that width.
+local column_full = {}
 bind("SUPER + F", "Toggle Column Width", function()
-    if col_width_state == 1 then
-        col_width_state = 0.5
-        zl.set_scrolling({ width_presets = {0.5} })
-        zl.cycle_column_width("next")
-        zl.set_scrolling({ width_presets = {0.25, 0.50, 0.75, 1} })
-    else
-        col_width_state = 1
-        zl.set_scrolling({ width_presets = {1} })
-        zl.cycle_column_width("next")
-        zl.set_scrolling({ width_presets = {0.25, 0.50, 0.75, 1} })
-    end
+    local ws = zl.monitor_info(zl.active_monitor_index()).active_workspace.name
+    column_full[ws] = not column_full[ws]
+    zl.set_scrolling({ width_presets = column_full[ws] and { 1 } or { 0.5 } })
+    zl.cycle_column_width("next")
+    zl.set_scrolling({ width_presets = { 0.25, 0.50, 0.75, 1 } })
 end)
 bind("SUPER + V", "Float Window", function() return zl.toggle_floating() end)
 
@@ -262,14 +261,13 @@ end
 
 
 
--- Workspaces
-for i = 1, 9 do
-    local name = tostring(i)
-    bind("SUPER + " .. name, "Workspace " .. name, split.workspace(name))
-    bind("SUPER + CTRL + " .. name, "Move to Workspace " .. name, function() return zl.move_window_workspace(name, false) end)
+-- Workspaces: keys 1-5 -> DP-1 workspaces 1-5, keys 6-9 and 0 -> DP-3 workspaces 6-10
+local ws_keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" }
+for _, key in ipairs(ws_keys) do
+    local name = key == "0" and "10" or key
+    bind("SUPER + " .. key, "Workspace " .. name, function() return zl.workspace(name) end)
+    bind("SUPER + CTRL + " .. key, "Move to Workspace " .. name, function() return zl.move_window_workspace(name, false) end)
 end
-bind("SUPER + 0", "Workspace 10", split.workspace("10"))
-bind("SUPER + CTRL + 0", "Move to Workspace 10", function() return zl.move_window_workspace("10", false) end)
 
 -- Cycle workspaces (scroll)
 zl.bind_axis(L, zl.AXIS_DOWN, split.cycle_workspaces("next"), { description = "Next Workspace" })
@@ -283,9 +281,6 @@ bind("SUPER + ALT + Tab", "Next Focus Region", function() return zl.layout("regi
 bind("SUPER + ALT + SHIFT + Tab", "Previous Focus Region", function() return zl.layout("region", "prev") end)
 bind("SUPER + CTRL + Return", "Inspect Window", function() return zl.layout("inspect") end)
 bind("SUPER + CTRL + Space", "Layout Commands", function() return zl.layout("commands") end)
-bind("SUPER + CTRL + =", "Zoom In", function() return zl.layout("zoom", 1) end)
-bind("SUPER + CTRL + -", "Zoom Out", function() return zl.layout("zoom", -1) end)
-bind("SUPER + CTRL + 0", "Reset Zoom", function() return zl.layout("zoom", 0) end)
 
 -- Move column left/right (same workspace)
 bind("SUPER + CTRL + left", "Move Column Left", function() return split.move_column("left")() end)
@@ -293,6 +288,9 @@ bind("SUPER + CTRL + right", "Move Column Right", function() return split.move_c
 -- Move column to prev/next workspace
 bind("SUPER + CTRL + up", "Move Column to Prev Workspace", function() return split.move_column_to_workspace("-1")() end)
 bind("SUPER + CTRL + down", "Move Column to Next Workspace", function() return split.move_column_to_workspace("+1")() end)
+
+-- Rescue windows stuck on unmapped workspaces (e.g. after a replug)
+bind("SUPER + CTRL + grave", "Grab Rogue Windows", split.grab_rogue_windows())
 
 -- Monitor focus
 bind("SUPER + SHIFT + left", "Focus Monitor Left", function() return zl.focus_monitor("left") end)
